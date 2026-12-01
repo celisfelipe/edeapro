@@ -46,17 +46,17 @@
         <div class="header">
             <div class="header-title">
                 <button class="hamburger-btn" id="sidebarToggle" aria-label="Alternar menú"><i class="fa-solid fa-bars"></i></button>
-                <h1>Estilistas</h1>
+                <h1>Empleados</h1>
             </div>
             <p id="nombre-admin">Cargando...</p>
         </div>
 
         <div class="card">
-            <button class="btn btn-green" onclick="mostrarFormulario()"><i class="fa-solid fa-plus"></i> Agregar estilista</button>
+            <button class="btn btn-green" onclick="mostrarFormulario()"><i class="fa-solid fa-plus"></i> Agregar rol</button>
 
-            <!-- Formulario para agregar nuevo estilista (oculto por defecto) -->
+            <!-- Formulario para agregar nuevo usuario (oculto por defecto) -->
             <div id="formulario" class="emp-form">
-                <h3><i class="fa-solid fa-user-plus"></i> Nuevo Estilista</h3>
+                <h3><i class="fa-solid fa-user-plus"></i> Nuevo Empleado</h3>
                 <input type="text"     id="inp-nombre"     placeholder="Nombre">
                 <input type="text"     id="inp-apellido"   placeholder="Apellido">
                 <input type="text"     id="inp-telefono"   placeholder="Teléfono">
@@ -67,7 +67,7 @@
                     <option value="Administrador">Administrador</option>
                 </select>
                 <div class="emp-form-foto">
-                    <span class="emp-form-label">Foto del estilista</span>
+                    <span class="emp-form-label">Foto del empleado</span>
                     <!-- Vista previa + Subir / Eliminar (lógica en iniciarSelectorFoto, empleados.js) -->
                     <div class="emp-foto-picker">
                         <div class="emp-avatar emp-foto-preview" id="inp-foto-preview"><i class="fa-solid fa-user"></i></div>
@@ -85,15 +85,15 @@
                 </div>
             </div>
 
-            <!-- Grid de cards de estilistas -->
+            <!-- Grid de cards de empleados-->
             <div id="grid-empleados" class="emp-grid">
-                <p class="emp-cargando">Cargando estilistas...</p>
+                <p class="emp-cargando">Cargando empleado...</p>
             </div>
         </div>
 
     </div>
 
-    <!-- Modal para editar datos del estilista -->
+    <!-- Modal para editar datos del empleado -->
     <div class="modal-overlay" id="modal-editar-empleado">
         <div class="modal">
             <h3>Editar empleado</h3>
