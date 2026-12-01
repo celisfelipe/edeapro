@@ -462,6 +462,42 @@ function renderDone(){
     </div>`;
 }
 
+/**
+ * Pantalla para el cliente que todavía no tiene mascotas registradas.
+ * Se muestra ANTES de empezar, para que no llene todos los pasos y se
+ * entere al final de que no puede agendar. El botón lo lleva a su perfil
+ * con la ventana de "Añadir mascota" ya abierta (?agregar=mascota).
+ */
+function renderSinMascotas(){
+  $("stepper").innerHTML = "";
+  $("main").innerHTML = `
+    <div class="success-wrap">
+      <img class="success-logo" src="../imagenes/logo/logo.png" alt="EDEA">
+      <div class="success-title">Primero registra a tu mascota</div>
+      <div class="success-sub">Para agendar una cita necesitas tener al menos una mascota registrada. Solo toma un minuto.</div>
+      <button class="btn-nueva" onclick="location.href='../cliente/perfil.html?agregar=mascota'">Agregar mascota</button>
+    </div>`;
+}
+
+/**
+ * Si hay un cliente con sesión, revisa si tiene mascotas.
+ * Devuelve false SOLO si el servidor confirma que no tiene ninguna;
+ * si no hay sesión o falla la consulta, deja seguir normal.
+ */
+async function clienteTieneMascotas(){
+  const user = JSON.parse(localStorage.getItem('user') || 'null');
+  if (!user || !user.id_cliente || localStorage.getItem('rol') !== 'cliente') return true;
+  try {
+    const res  = await fetchAuth(`${API_BASE}/api/cliente/mascotas?id_cliente=${user.id_cliente}`);
+    const data = await res.json();
+    if (data.ok && Array.isArray(data.mascotas)) {
+      MASCOTAS = data.mascotas;
+      return MASCOTAS.length > 0;
+    }
+  } catch(e) {}
+  return true;
+}
+
 /** Vuelve a empezar el asistente desde el paso 1 (botón "Agendar otra cita") */
 function resetApp(){
   S = estadoInicial();
@@ -497,6 +533,12 @@ async function iniciar(){
           spec: "Peluquero profesional"
         });
       });
+    }
+
+    // Sin mascotas no se puede agendar: avisar desde el inicio, no al final
+    if (!(await clienteTieneMascotas())) {
+      renderSinMascotas();
+      return;
     }
 
     render();
