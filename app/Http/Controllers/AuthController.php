@@ -18,6 +18,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Auditoria;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -61,6 +62,7 @@ class AuthController extends Controller
         if ($estilista && Hash::check($contrasena, $estilista->contrasena)) {
             // Un estilista desactivado por el admin ya no puede entrar
             if ($estilista->estado === 'Inactivo') {
+                Auditoria::registrarPorCorreo($correo, 'Intentó iniciar sesión con una cuenta inactiva', $request);
                 return response()->json([
                     'ok'    => false,
                     'error' => 'Tu cuenta está inactiva. Comunícate con el administrador.'
@@ -82,6 +84,9 @@ class AuthController extends Controller
                 'token' => $token
             ]);
         }
+
+        // Auditoría: intento fallido (se guarda el correo, NUNCA la contraseña)
+        Auditoria::registrarPorCorreo($correo, 'Intento de inicio de sesión fallido', $request);
 
         return response()->json([
             'ok'    => false,
@@ -160,6 +165,8 @@ class AuthController extends Controller
             ]);
 
             $cliente = DB::table('cliente')->where('id_cliente', $id_cliente)->first();
+
+            Auditoria::registrar('cliente', $id_cliente, 'cliente', 'Se registró con Google', $request);
         }
 
         return $this->respuestaCliente($cliente);
@@ -212,6 +219,9 @@ class AuthController extends Controller
             'created_at'     => now(),
             'updated_at'     => now()
         ]);
+
+        // Auditoría: queda registrado quién inició sesión y cuándo
+        Auditoria::registrar($tipo, $id, $rol, 'Inició sesión', request());
 
         return $plainToken;
     }
@@ -268,6 +278,9 @@ class AuthController extends Controller
                 ]);
             }
         }
+
+        // Auditoría: cuenta nueva (el detalle no incluye la contraseña)
+        Auditoria::registrar('cliente', $id_cliente, 'cliente', 'Se registró', $request);
 
         return response()->json(['ok' => true, 'mensaje' => 'Registro exitoso']);
     }

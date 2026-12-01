@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <link rel="icon" type="image/x-icon" href="/edeapro/imagenes/logo/favicon/favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="/edeapro/imagenes/logo/favicon/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/edeapro/imagenes/logo/favicon/favicon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/edeapro/imagenes/logo/favicon/apple-touch-icon.png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auditoría - Administrador</title>
+    <link rel="stylesheet" href="../estilos/base.css">
+    <link rel="stylesheet" href="../estilos/principal.css">
+    <link rel="stylesheet" href="../../estilos/agenda-grilla.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="../../estilos/identidad.css">
+</head>
+<body>
+    <script>
+        // Aplicar el estado guardado del sidebar ANTES de pintar, para evitar el parpadeo
+        // (aparece expandido un instante y luego se colapsa) al navegar entre páginas.
+        if (window.innerWidth > 900 && localStorage.getItem('sidebarCollapsed') === '1') {
+            document.body.classList.add('sidebar-collapsed');
+        }
+    </script>
+
+    <div class="sidebar">
+        <h2>Administrador</h2>
+        <ul>
+            <li><a href="inicio.html"><i class="fa-solid fa-calendar-check"></i><span class="label">Citas</span></a></li>
+            <li><a href="horarios.html"><i class="fa-solid fa-clock"></i><span class="label">Horarios / Disponibilidad</span></a></li>
+            <li><a href="clientes.html"><i class="fa-solid fa-users"></i><span class="label">Clientes</span></a></li>
+            <li><a href="servicios.html"><i class="fa-solid fa-scissors"></i><span class="label">Servicios</span></a></li>
+            <li><a href="empleados.html"><i class="fa-solid fa-user-tie"></i><span class="label">Empleados</span></a></li>
+            <li><a href="notificaciones.html"><i class="fa-solid fa-bell"></i><span class="label">Notificaciones</span></a></li>
+            <li><a href="estadisticas.html"><i class="fa-solid fa-chart-line"></i><span class="label">Estadísticas</span></a></li>
+            <li><a href="pagos.html"><i class="fa-solid fa-credit-card"></i><span class="label">Pagos</span></a></li>
+            <li><a href="reportes.html"><i class="fa-solid fa-file-lines"></i><span class="label">Reportes</span></a></li>
+            <li><a href="auditoria.html" class="active"><i class="fa-solid fa-clipboard-list"></i><span class="label">Auditoría</span></a></li>
+        </ul>
+        <!-- Pie del sidebar: siempre al final de la navegación -->
+        <div class="sidebar-footer">
+            <button type="button" class="sidebar-logout" onclick="cerrarSesion()"><i class="fa-solid fa-right-from-bracket"></i><span class="label">Cerrar sesión</span></button>
+        </div>
+    </div>
+    <div class="sidebar-overlay"></div>
+
+    <div class="main">
+
+        <div class="header">
+            <div class="header-title">
+                <button class="hamburger-btn" id="sidebarToggle" aria-label="Alternar menú"><i class="fa-solid fa-bars"></i></button>
+                <h1>Auditoría</h1>
+            </div>
+            <p id="nombre-admin">Cargando...</p>
+        </div>
+
+        <!-- Mes que se consulta: auditoria.js recarga al cambiarlo -->
+        <div class="card periodo-reportes">
+            <label for="auditoria-mes"><i class="fa-solid fa-calendar-days"></i> Mes</label>
+            <input type="month" id="auditoria-mes">
+            <p>Cada cambio del sistema queda registrado: quién lo hizo, qué hizo, cuándo y desde qué IP. Estos registros no se pueden editar ni borrar.</p>
+        </div>
+
+        <div class="card">
+            <div class="card-title-row">
+                <h2><i class="fa-solid fa-clipboard-list"></i> Registro de auditoría</h2>
+                <!-- Pestañas: el personal y los clientes se ven por separado -->
+                <div class="tabs-auditoria" role="tablist" aria-label="Tipo de usuario">
+                    <button type="button" class="tab-auditoria activa" data-grupo="personal" role="tab" aria-selected="true">
+                        <i class="fa-solid fa-user-tie"></i> Personal <span id="conteo-personal">0</span>
+                    </button>
+                    <button type="button" class="tab-auditoria" data-grupo="clientes" role="tab" aria-selected="false">
+                        <i class="fa-solid fa-users"></i> Clientes <span id="conteo-clientes">0</span>
+                    </button>
+                </div>
+            </div>
+            <div class="search-wrap">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="buscador" placeholder="Buscar usuario, acción o detalle">
+            </div>
+            <!-- En el celular cada fila se ve como tarjeta (ver .tabla-auditoria en principal.css) -->
+            <table class="tabla-auditoria">
+                <thead>
+                    <tr>
+                        <th>Fecha y hora</th>
+                        <th>Usuario</th>
+                        <th>Rol</th>
+                        <th>Acción</th>
+                        <th>Registro afectado</th>
+                        <th>IP</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-auditoria">
+                    <tr><td colspan="7">Cargando auditoría...</td></tr>
+                </tbody>
+            </table>
+            <!-- Paginación: 20 registros por página -->
+            <div class="table-footer" id="auditoriaFooter"></div>
+        </div>
+
+    </div>
+
+    <!-- Panel lateral con el detalle completo de un registro (se abre al
+         hacer clic en una fila). Mismo estilo que "Detalle de cita". -->
+    <div class="modal-overlay detalle-overlay" id="auditoria-detalle-overlay">
+        <div class="detalle-panel" role="dialog" aria-labelledby="auditoria-detalle-titulo">
+            <div class="detalle-header">
+                <h3 id="auditoria-detalle-titulo"><i class="fa-solid fa-clipboard-list"></i> Detalle del registro</h3>
+                <button class="detalle-close" id="auditoria-detalle-close" aria-label="Cerrar">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="detalle-body" id="auditoria-detalle-body"></div>
+        </div>
+    </div>
+
+    <script src="../../scripts/config.js"></script>
+    <script src="../../scripts/fetchToken.js"></script>
+    <script src="../scripts/sesion.js"></script>
+    <script src="../../scripts/formatoHora.js"></script>
+    <script src="../scripts/auditoria.js"></script>
+    <script src="../../scripts/sidebar-toggle.js"></script>
+    <script src="../../scripts/utils.js"></script>
+</body>
+</html>

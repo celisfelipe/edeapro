@@ -1126,6 +1126,29 @@ ALTER TABLE `users`
   ADD UNIQUE KEY `users_email_unique` (`email`);
 
 --
+-- Estructura de tabla para la tabla `auditoria`
+-- Quién hizo cada cambio, qué hizo, cuándo y desde qué IP.
+-- No tiene llaves foráneas a propósito: si se borra un cliente o un
+-- empleado, su historial de auditoría NO se debe borrar.
+--
+
+CREATE TABLE IF NOT EXISTS `auditoria` (
+  `id_auditoria` int(11) NOT NULL AUTO_INCREMENT,
+  `tipo_usuario` varchar(20) NOT NULL,
+  `id_usuario` int(11) NOT NULL,
+  `nombre_usuario` varchar(150) NOT NULL,
+  `rol` varchar(20) NOT NULL,
+  `accion` varchar(150) NOT NULL,
+  `metodo` varchar(10) NOT NULL,
+  `ruta` varchar(150) NOT NULL,
+  `detalle` text DEFAULT NULL,
+  `ip` varchar(45) DEFAULT NULL,
+  `fecha` datetime NOT NULL,
+  PRIMARY KEY (`id_auditoria`),
+  KEY `idx_auditoria_fecha` (`fecha`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
 -- AUTO_INCREMENT de las tablas volcadas
 --
 

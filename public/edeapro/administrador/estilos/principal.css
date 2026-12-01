@@ -1243,3 +1243,167 @@ input::placeholder {
     .notif { grid-template-columns: 1fr; }
     .notif .btn { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px !important; }
 }
+
+
+/* ================================================
+   AUDITORÍA — Pestañas "Personal" y "Clientes"
+   ================================================
+   Separan la actividad del personal (admin y peluqueros) de la de
+   los clientes, que es mucho más frecuente. auditoria.js recarga
+   la tabla al cambiar de pestaña. El número es el total del mes. */
+.tabs-auditoria {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--panel-tint);
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+}
+
+.tab-auditoria {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 16px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--panel-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tab-auditoria:hover { color: var(--panel-graphite); }
+
+.tab-auditoria.activa {
+    background: var(--panel-graphite);
+    color: #fff;
+}
+
+/* Número de registros del mes en cada pestaña */
+.tab-auditoria span {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(51, 49, 47, 0.1);
+    font-size: 11px;
+}
+
+.tab-auditoria.activa span {
+    background: var(--panel-gold);
+    color: var(--panel-graphite);
+}
+
+/* Tabla de auditoría: cada fila se puede tocar para ver el detalle completo
+   en el panel lateral. La columna "Registro afectado" muestra solo un
+   resumen corto (el nombre de lo que se cambió). */
+.fila-auditoria { cursor: pointer; }
+
+.tabla-auditoria .aud-registro {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tabla-auditoria .aud-ver {
+    width: 1%;
+    text-align: right;
+    color: var(--panel-muted);
+}
+
+.fila-auditoria:hover .aud-ver { color: var(--panel-graphite); }
+
+/* Panel lateral: títulos de sección y datos técnicos en gris */
+.aud-seccion {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--panel-muted);
+}
+
+.aud-tecnico {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--panel-muted);
+    word-break: break-all;
+}
+
+.aud-tecnico span {
+    display: inline-block;
+    min-width: 84px;
+    font-weight: 600;
+}
+
+/* Botones de página deshabilitados (primera / última página) */
+.page-btn:disabled { opacity: 0.4; cursor: default; }
+.page-btn:disabled:hover { background: var(--color-input); }
+
+/* Celular: cada registro de auditoría es una tarjeta corta de 3 líneas
+   (en vez de una tabla ancha de 7 columnas):
+     1. Acción ................ fecha
+     2. Usuario ............... rol
+     3. Registro afectado (una línea)
+   Al tocar la tarjeta se abre el panel con el detalle completo.
+   La IP se oculta en la tarjeta (se ve en el panel). */
+@media (max-width: 640px) {
+    .tabs-auditoria { width: 100%; }
+    .tab-auditoria  { flex: 1; justify-content: center; }
+
+    .card:has(.tabla-auditoria) { overflow-x: visible; }
+
+    .tabla-auditoria,
+    .tabla-auditoria tbody { display: block; width: 100%; }
+
+    .tabla-auditoria { border: none; }
+    .tabla-auditoria thead { display: none; }
+
+    .tabla-auditoria tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-areas:
+            "accion  fecha"
+            "usuario rol"
+            "registro registro";
+        gap: 4px 10px;
+        margin-bottom: 8px;
+        padding: 10px 12px;
+        border: 1px solid var(--panel-border);
+        border-radius: 12px;
+    }
+
+    .tabla-auditoria td {
+        padding: 0;
+        border-bottom: none;
+        white-space: normal;
+        font-size: 13px;
+    }
+
+    .tabla-auditoria .aud-accion  { grid-area: accion; font-weight: 700; }
+    .tabla-auditoria .aud-fecha   { grid-area: fecha; text-align: right; font-size: 11px; color: var(--panel-muted); }
+    .tabla-auditoria .aud-usuario { grid-area: usuario; color: var(--panel-muted); }
+    .tabla-auditoria .aud-rol     { grid-area: rol; justify-self: end; }
+    .tabla-auditoria .aud-ip,
+    .tabla-auditoria .aud-ver     { display: none; }
+
+    /* Registro afectado: una sola línea con "…" (el resto, en el panel) */
+    .tabla-auditoria .aud-registro {
+        grid-area: registro;
+        max-width: none;
+        font-size: 12px;
+        color: var(--panel-muted);
+    }
+
+    /* Filas de "Cargando..." o "No hay registros" */
+    .tabla-auditoria td[colspan] { grid-column: 1 / -1; }
+
+    .tabla-auditoria tr:hover td { background: transparent; }
+
+    /* Paginación centrada debajo de las tarjetas */
+    #auditoriaFooter { justify-content: center; text-align: center; }
+}

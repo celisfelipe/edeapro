@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Auditoria;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -33,6 +34,9 @@ class RecuperacionController extends Controller
     $estilista = DB::table('estilista')->where('correo', $correo)->first();
 
     if (!$cliente && !$estilista) {
+        // Solo el admin lo ve en la auditoría; la persona recibe el mensaje genérico
+        Auditoria::registrarPorCorreo($correo, 'Pidió recuperar la contraseña de un correo no registrado', $request);
+
         // No se dice que no existe: misma respuesta que cuando sí se envía
         return response()->json(['ok' => true, 'mensaje' => self::MENSAJE_GENERICO]);
     }
@@ -87,6 +91,8 @@ class RecuperacionController extends Controller
             'error' => 'No se pudo enviar el correo en este momento. Intenta más tarde.'
         ]);
     }
+
+    Auditoria::registrarPorCorreo($correo, 'Solicitó recuperar su contraseña', $request);
 
     return response()->json(['ok' => true, 'mensaje' => self::MENSAJE_GENERICO]);
 }
@@ -144,6 +150,9 @@ class RecuperacionController extends Controller
             ->where('tokenable_type', $tabla)
             ->where('tokenable_id', $id_valor)
             ->delete();
+
+        // Auditoría: el detalle solo lleva el correo (token y contraseña se filtran)
+        Auditoria::registrarPorCorreo($correo, 'Cambió su contraseña (recuperación)', $request);
 
         return response()->json(['ok' => true, 'mensaje' => 'Contraseña actualizada correctamente.']);
     }

@@ -13,6 +13,10 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(\App\Http\Middleware\CorsMiddleware::class);
+
+        // Railway pasa las peticiones por un proxy: confiar en él para que
+        // $request->ip() sea la IP real del usuario (auditoría y throttle).
+        $middleware->trustProxies(at: '*');
         
         // Registrar el middleware de verificación de token
         $middleware->alias([
