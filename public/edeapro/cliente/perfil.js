@@ -35,6 +35,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const id = user.id_cliente;
 
+    // Si viene desde la agenda sin mascotas (?agregar=mascota),
+    // abrir de una vez la ventana de "Añadir mascota"
+    if (new URLSearchParams(location.search).get("agregar") === "mascota") {
+        abrirModalAgregarMascota();
+    }
+
     // ── Cargar datos del perfil ───────────────────────────────
     fetchAuth(`${API_BASE}/api/cliente/perfil?id_cliente=${id}`)
         .then((res) => res.json())
