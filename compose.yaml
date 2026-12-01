@@ -1,0 +1,75 @@
+# ==========================================================================
+# docker-compose.yml — EDEA PRO completo con Docker
+# --------------------------------------------------------------------------
+# El Dockerfile arma UNA caja (la app). Este archivo levanta las DOS cajas
+# que necesita el proyecto y las conecta en una red:
+#   - app: Laravel + frontend (se construye con el Dockerfile)
+#   - db:  base de datos MariaDB (la misma que trae XAMPP)
+# En Railway NO se usa: allá la base de datos es un servicio aparte.
+#
+# Uso:  docker compose up --build   (encender)
+#       docker compose down         (apagar)
+# Abrir: http://localhost:8000/edeapro/paginas/inicio.html
+# ==========================================================================
+
+services:
+
+  # ── La aplicación (Laravel + frontend) ────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: edeapro_app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"               # el Dockerfile arranca Laravel en el 8000
+    env_file: .env                # APP_KEY, Google, Brevo...
+    environment:                  # estas reemplazan las del .env
+      PORT: 8000
+      APP_URL: http://localhost:8000
+      FRONTEND_URL: http://localhost:8000
+      DB_CONNECTION: mysql
+      DB_HOST: db                 # "db" = el servicio de la base de datos
+      DB_PORT: 3306
+      DB_DATABASE: proyecto_act
+      DB_USERNAME: app_user
+      DB_PASSWORD: app_password
+    volumes:
+      - uploads:/app/public/uploads   # las fotos no se pierden al apagar
+    depends_on:
+      db:
+        condition: service_healthy    # espera a que la BD esté lista
+    networks:
+      - edeapro-net
+
+  # ── La base de datos ──────────────────────────────────────────────────
+  db:
+    image: mariadb:10.11
+    container_name: edeapro_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: proyecto_act
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: app_password
+    ports:
+      - "33060:3306"              # 33060 para no chocar con el MySQL de XAMPP
+    volumes:
+      - dbdata:/var/lib/mysql     # los datos no se pierden al apagar
+      # La primera vez, carga automáticamente las tablas del proyecto
+      - ./bd/proyecto_act.sql:/docker-entrypoint-initdb.d/proyecto_act.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - edeapro-net
+
+volumes:
+  dbdata:
+  uploads:
+
+networks:
+  edeapro-net:
+    driver: bridge
