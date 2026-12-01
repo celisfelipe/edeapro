@@ -31,6 +31,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Auditoria;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,7 +92,17 @@ class VerificarToken
         $request->attributes->set('auth_tokenable_id', $token->tokenable_id);
         $request->attributes->set('auth_abilities', json_decode($token->abilities, true) ?: []);
 
+        // Antes del cambio: guardar el nombre de lo que se va a editar o borrar
+        // (después de borrar ya no existe). Ver app/Services/Auditoria.php
+        Auditoria::antesDeLaAccion($request);
+
         // Token válido y rol permitido — dejar pasar la petición
-        return $next($request);
+        $response = $next($request);
+
+        // Ya respondió el controlador: si fue un cambio, queda en la auditoría
+        // (quién, qué, cuándo y desde qué IP). Ver app/Services/Auditoria.php
+        Auditoria::desdePeticion($request, $response);
+
+        return $response;
     }
 }

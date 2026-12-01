@@ -69,6 +69,9 @@ Route::middleware('verificar.token:administrador')->group(function () {
     Route::get('/admin/notificaciones',       [App\Http\Controllers\Admin\NotificacionAdminController::class, 'index']);
     Route::post('/admin/notificaciones/leer', [App\Http\Controllers\Admin\NotificacionAdminController::class, 'leer']);
 
+    // Auditoría: quién hizo qué cambio y cuándo
+    Route::get('/admin/auditoria', [App\Http\Controllers\Admin\AuditoriaAdminController::class, 'index']);
+
     Route::get('/admin/pagos',            [App\Http\Controllers\Admin\PagoAdminController::class, 'index']);
     Route::post('/admin/pagos/registrar', [App\Http\Controllers\Admin\PagoAdminController::class, 'registrar']);
 
