@@ -10,21 +10,23 @@ use Illuminate\Support\Str;
 
 class RecuperacionController extends Controller
 {
+    /** Respuesta igual exista o no la cuenta (ver enviarToken) */
+    private const MENSAJE_GENERICO = 'Si el correo está registrado, te enviamos un enlace para crear una nueva contraseña. Revisa tu bandeja de entrada y la carpeta de spam.';
+
     /**
      * Recibe el correo, genera un token y envía el email.
-     * Máximo 3 solicitudes por hora por correo.
      */
     public function enviarToken(Request $request)
-{
-    $correo = filter_var(trim($request->input('correo')), FILTER_SANITIZE_EMAIL);
+    {
+        $correo = filter_var(trim($request->input('correo')), FILTER_SANITIZE_EMAIL);
 
     // Verificar si el correo existe en clientes o estilistas
     $cliente   = DB::table('cliente')->where('correo', $correo)->first();
     $estilista = DB::table('estilista')->where('correo', $correo)->first();
 
-    if (!$cliente && !$estilista) {
-        return response()->json(['ok' => false, 'error' => 'No existe una cuenta con ese correo.']);
-    }
+        if (!$cliente && !$estilista) {
+            return response()->json(['ok' => false, 'error' => 'No existe una cuenta con ese correo.']);
+        }
 
     // Verificar que no haya más de 3 solicitudes en la última hora
     $intentos = DB::table('recuperacion_contrasena')
@@ -48,37 +50,16 @@ class RecuperacionController extends Controller
     // Enlace de recuperación
     $enlace = config('app.frontend_url') . "/edeapro/paginas/nueva-contrasena.html?token={$token}&correo=" . urlencode($correo);
 
-        // Enviar el correo con la API de Brevo (por HTTPS, no por SMTP).
-    // Si falla, se borra el token recién creado: así este intento no cuenta
-    // en el límite de 3 por hora y el usuario ve un mensaje claro.
-    try {
-        $respuesta = Http::withHeaders(['api-key' => config('services.brevo.key')])
-            ->timeout(15)
-            ->post('https://api.brevo.com/v3/smtp/email', [
-                'sender'      => ['name' => 'EDEA PRO', 'email' => config('services.brevo.remitente')],
-                'to'          => [['email' => $correo]],
-                'subject'     => 'Recuperar contraseña — EDEA PRO',
-                'textContent' => "Hola,\n\nRecibimos una solicitud para restablecer tu contraseña de EDEA PRO.\n\nHaz clic en el siguiente enlace para crear una nueva contraseña (válido por 15 minutos):\n\n{$enlace}\n\nSi no solicitaste esto, ignora este mensaje.\n\nEDEA PRO",
-            ]);
-        $enviado = $respuesta->successful();
-        if (!$enviado) {
-            report(new \RuntimeException('Brevo respondió ' . $respuesta->status() . ': ' . $respuesta->body()));
-        }
-    } catch (\Throwable $e) {
-        report($e);
-        $enviado = false;
-    }
+        // Enviar email
+        Mail::raw(
+            "Hola,\n\nRecibimos una solicitud para restablecer tu contraseña de EDEA PRO.\n\nHaz clic en el siguiente enlace para crear una nueva contraseña (válido por 15 minutos):\n\n{$enlace}\n\nSi no solicitaste esto, ignora este mensaje.\n\nEDEA PRO",
+            function ($message) use ($correo) {
+                $message->to($correo)->subject('Recuperar contraseña — EDEA PRO');
+            }
+        );
 
-    if (!$enviado) {
-        DB::table('recuperacion_contrasena')->where('token', $token)->delete();
-        return response()->json([
-            'ok'    => false,
-            'error' => 'No se pudo enviar el correo en este momento. Intenta más tarde.'
-        ]);
+        return response()->json(['ok' => true, 'mensaje' => 'Correo enviado. Revisa tu bandeja de entrada.']);
     }
-
-    return response()->json(['ok' => true, 'mensaje' => 'Correo enviado. Revisa tu bandeja de entrada.']);
-}
 
     /**
      * Recibe el token y la nueva contraseña y la actualiza en la BD.

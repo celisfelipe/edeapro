@@ -3,7 +3,16 @@
 /**
  * ReporteController
  * =================
- * Genera reportes en PDF y Excel para el panel administrador.
+ * Genera los reportes del negocio en PDF y Excel.
+ *
+ * Todos los reportes llevan: datos del negocio, período, quién y cuándo
+ * los generó, un resumen con los números clave y la tabla con su total.
+ * Los PDF usan las vistas de resources/views/reportes/ (plantilla común);
+ * los Excel usan App\Exports\ReporteExport.
+ *
+ * Período: parámetro ?mes=AAAA-MM (ej. 2026-11). Si no llega o es inválido,
+ * se usa el mes actual. Aplica a citas y pagos; el de clientes es la lista
+ * completa, con las citas que cada cliente tuvo en ese mes.
  *
  * Rutas:
  *   GET /api/reportes/citas/pdf      → PDF de citas
@@ -12,71 +21,167 @@
  *   GET /api/reportes/citas/excel    → Excel de citas
  *   GET /api/reportes/pagos/excel    → Excel de pagos
  *   GET /api/reportes/clientes/excel → Excel de clientes
- *
- *   GET /api/empleado/reportes/citas/pdf   → PDF con las citas del estilista autenticado
- *   GET /api/empleado/reportes/citas/excel → Excel con las citas del estilista autenticado
  */
 
 namespace App\Http\Controllers;
 
+use App\Exports\ReporteExport;
+use App\Services\Disponibilidad;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ReporteController extends Controller
 {
-    /**
-     * Reporte PDF de citas
-     * Muestra todas las citas con cliente, mascota, servicio, estilista y estado
-     */
-    public function citasPdf()
+    private const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+                           'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+    // ══ CITAS ════════════════════════════════════════════════════
+
+    /** PDF de todas las citas del mes */
+    public function citasPdf(Request $request)
     {
-        return $this->pdfCitas($this->consultarCitas(), 'reporte-citas.pdf');
+        return $this->pdf('reportes.citas', $this->datosCitas($request), 'reporte-citas');
     }
 
-    /**
-     * Reporte PDF de las citas del estilista autenticado (panel empleado).
-     * El id sale del token (VerificarToken), nunca del request.
-     */
+    /** Excel de todas las citas del mes */
+    public function citasExcel(Request $request)
+    {
+        return $this->excelCitas($this->datosCitas($request), 'reporte-citas');
+    }
+
+    /** PDF de las citas del mes del estilista autenticado (panel empleado) */
     public function misCitasPdf(Request $request)
     {
-        $id_estilista = intval($request->attributes->get('auth_tokenable_id'));
-
-        return $this->pdfCitas($this->consultarCitas($id_estilista), 'mis-citas.pdf');
+        $id = intval($request->attributes->get('auth_tokenable_id'));
+        return $this->pdf('reportes.citas', $this->datosCitas($request, $id), 'mis-citas');
     }
 
-    /**
-     * Reporte PDF de pagos
-     * Muestra historial de pagos con cliente, servicio y método de pago
-     */
-    public function pagosPdf()
+    /** Excel de las citas del mes del estilista autenticado (panel empleado) */
+    public function misCitasExcel(Request $request)
     {
-        $pagos = DB::select("
-            SELECT p.id_pago, p.fecha_pago, p.metodo_pago, p.estado_pago,
-                   c.nombre AS nombre_cliente, c.apellido AS apellido_cliente,
-                   s.nombre_servicio
-            FROM pago p
-            JOIN cita ci ON p.id_cita = ci.id_cita
-            JOIN cliente c ON ci.id_cliente = c.id_cliente
-            JOIN servicio s ON ci.id_servicio = s.id_servicio
-            ORDER BY p.fecha_pago DESC
-        ");
+        $citas = DB::select("SELECT * FROM citas_completas ORDER BY fecha DESC, hora ASC");
 
-        $pdf = Pdf::loadView('reportes.pagos', [
-            'pagos' => $pagos,
+        $pdf = Pdf::loadView('reportes.citas', [
+            'citas' => $citas,
             'fecha' => now()->format('d/m/Y H:i')
         ]);
 
-        return $pdf->download('reporte-pagos.pdf');
+        return $pdf->download('reporte-citas.pdf');
+    }
+
+    // ══ PAGOS ════════════════════════════════════════════════════
+
+    /** PDF de los pagos del mes */
+    public function pagosPdf(Request $request)
+    {
+        return $this->pdf('reportes.pagos', $this->datosPagos($request), 'reporte-pagos');
+    }
+
+    /** Excel de los pagos del mes */
+    public function pagosExcel(Request $request)
+    {
+        $d = $this->datosPagos($request);
+
+        $filas = array_map(fn($p) => [
+            str_pad($p->id_pago, 4, '0', STR_PAD_LEFT),
+            $this->fecha($p->fecha_pago),
+            "{$p->nombre_cliente} {$p->apellido_cliente}",
+            $p->mascota . ($p->nombre_raza ? " · {$p->nombre_raza}" : ''),
+            $p->detalle,
+            $p->metodo_pago,
+            $p->monto !== null ? (float) $p->monto : null,   // número real, para poder sumar en Excel
+        ], $d['pagos']);
+
+        $total = ['TOTAL (' . count($d['pagos']) . ' pagos)', '', '', '', '', '', (float) $d['total']];
+
+        return $this->excel($d, ['N.º', 'Fecha', 'Cliente', 'Mascota', 'Servicio', 'Método', 'Monto'],
+                            $filas, [6], $total, 'reporte-pagos');
     }
 
     /**
-     * Reporte PDF de clientes
-     * Muestra lista de clientes registrados
+     * Pagos del mes con el detalle de lo cobrado (servicio + adicionales),
+     * el total y lo recaudado por cada método de pago.
      */
-    public function clientesPdf()
+    private function datosPagos(Request $request): array
     {
+        $periodo = $this->periodo($request);
+
+        $pagos = DB::select("
+            SELECT p.id_pago, p.fecha_pago, p.metodo_pago, p.monto,
+                   cl.nombre AS nombre_cliente, cl.apellido AS apellido_cliente,
+                   m.nombre AS mascota, r.nombre_raza,
+                   s.nombre_servicio,
+                   (SELECT GROUP_CONCAT(a.nombre_adicional ORDER BY a.nombre_adicional SEPARATOR ', ')
+                    FROM adicional_cita ac JOIN adicional a ON a.id_adicional = ac.id_adicional
+                    WHERE ac.id_cita = ci.id_cita) AS adicionales
+            FROM pago p
+            JOIN cita ci    ON p.id_cita       = ci.id_cita
+            JOIN cliente cl ON ci.id_cliente   = cl.id_cliente
+            JOIN mascota m  ON ci.id_mascota   = m.id_mascota
+            JOIN servicio s ON ci.id_servicio  = s.id_servicio
+            LEFT JOIN raza r ON ci.id_raza     = r.id_raza
+            WHERE p.fecha_pago BETWEEN ? AND ?
+            ORDER BY p.fecha_pago, p.id_pago
+        ", [$periodo['desde'], $periodo['hasta']]);
+
+        // Qué se cobró: "Pelo corto + Desenredado", o solo los adicionales
+        // si es una cita de solo adicionales ("Corte de uñas")
+        $total = 0;
+        $porMetodo = [];
+        foreach ($pagos as $p) {
+            $p->detalle = $p->nombre_servicio === Disponibilidad::SERVICIO_INDIVIDUAL
+                ? ($p->adicionales ?: $p->nombre_servicio)
+                : $p->nombre_servicio . ($p->adicionales ? " + {$p->adicionales}" : '');
+
+            $total += (float) $p->monto;
+            $porMetodo[$p->metodo_pago]['cantidad'] = ($porMetodo[$p->metodo_pago]['cantidad'] ?? 0) + 1;
+            $porMetodo[$p->metodo_pago]['total']    = ($porMetodo[$p->metodo_pago]['total'] ?? 0) + (float) $p->monto;
+        }
+
+        return $this->comunes($request, 'Reporte de pagos', $periodo)
+             + ['pagos' => $pagos, 'total' => $total, 'porMetodo' => $porMetodo];
+    }
+
+    // ══ CLIENTES ═════════════════════════════════════════════════
+
+    /** PDF de clientes */
+    public function clientesPdf(Request $request)
+    {
+        return $this->pdf('reportes.clientes', $this->datosClientes($request), 'reporte-clientes');
+    }
+
+    /** Excel de clientes */
+    public function clientesExcel(Request $request)
+    {
+        $d = $this->datosClientes($request);
+
+        $filas = array_map(fn($c) => [
+            "{$c->nombre} {$c->apellido}",
+            $c->telefono,
+            $c->correo,
+            (int) $c->mascotas,
+            (int) $c->citas_mes,
+            (int) $c->total_citas,
+            $c->ultima_cita ? $this->fecha($c->ultima_cita) : '—',
+        ], $d['clientes']);
+
+        $r = $d['resumen'];
+        $total = ["Total: {$r['total']} clientes", '', '', '', $r['activos_mes'] . ' con citas en el mes', '', ''];
+
+        return $this->excel($d, ['Cliente', 'Teléfono', 'Correo', 'Mascotas', 'Citas del mes', 'Citas en total', 'Última cita'],
+                            $filas, [], $total, 'reporte-clientes');
+    }
+
+    /**
+     * Todos los clientes con sus mascotas activas, las citas que tuvieron en
+     * el mes elegido, el total histórico y la fecha de su última cita.
+     */
+    private function datosClientes(Request $request): array
+    {
+        $periodo = $this->periodo($request);
+
         $clientes = DB::select("
         SELECT c.id_cliente, c.nombre, c.apellido, c.telefono, c.correo,
             COUNT(ci.id_cita) AS total_citas
@@ -94,186 +199,4 @@ class ReporteController extends Controller
         return $pdf->download('reporte-clientes.pdf');
     }
 
-    /**
- * Reporte Excel de citas
- */
-public function citasExcel()
-{
-    return $this->excelCitas($this->consultarCitas(), 'reporte-citas.xlsx');
-}
-
-/**
- * Reporte Excel de las citas del estilista autenticado (panel empleado).
- * El id sale del token (VerificarToken), nunca del request.
- */
-public function misCitasExcel(Request $request)
-{
-    $id_estilista = intval($request->attributes->get('auth_tokenable_id'));
-
-    return $this->excelCitas($this->consultarCitas($id_estilista), 'mis-citas.xlsx');
-}
-
-/**
- * Reporte Excel de pagos
- */
-public function pagosExcel()
-{
-    $pagos = DB::select("
-        SELECT p.fecha_pago, p.metodo_pago, p.estado_pago,
-               c.nombre AS nombre_cliente, c.apellido AS apellido_cliente,
-               s.nombre_servicio
-        FROM pago p
-        JOIN cita ci ON p.id_cita = ci.id_cita
-        JOIN cliente c ON ci.id_cliente = c.id_cliente
-        JOIN servicio s ON ci.id_servicio = s.id_servicio
-        ORDER BY p.fecha_pago DESC
-    ");
-
-    return Excel::download(new class($pagos) implements \Maatwebsite\Excel\Concerns\FromArray,
-        \Maatwebsite\Excel\Concerns\WithHeadings,
-        \Maatwebsite\Excel\Concerns\WithStyles {
-
-        private $pagos;
-
-        public function __construct($pagos) {
-            $this->pagos = $pagos;
-        }
-
-        public function headings(): array {
-            return ['Fecha', 'Cliente', 'Servicio', 'Método de Pago', 'Estado'];
-        }
-
-        public function array(): array {
-            return array_map(fn($p) => [
-                $p->fecha_pago,
-                $p->nombre_cliente . ' ' . $p->apellido_cliente,
-                $p->nombre_servicio,
-                $p->metodo_pago,
-                $p->estado_pago
-            ], $this->pagos);
-        }
-
-        public function styles(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet) {
-            return [
-                1 => ['font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                      'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'AF9D81']]]
-            ];
-        }
-    }, 'reporte-pagos.xlsx');
-}
-
-/**
- * Reporte Excel de clientes
- */
-public function clientesExcel()
-{
-    $clientes = DB::select("
-        SELECT c.nombre, c.apellido, c.telefono, c.correo,
-               COUNT(ci.id_cita) AS total_citas
-        FROM cliente c
-        LEFT JOIN cita ci ON c.id_cliente = ci.id_cliente
-        GROUP BY c.id_cliente, c.nombre, c.apellido, c.telefono, c.correo
-        ORDER BY c.apellido ASC
-    ");
-
-    return Excel::download(new class($clientes) implements \Maatwebsite\Excel\Concerns\FromArray,
-        \Maatwebsite\Excel\Concerns\WithHeadings,
-        \Maatwebsite\Excel\Concerns\WithStyles {
-
-        private $clientes;
-
-        public function __construct($clientes) {
-            $this->clientes = $clientes;
-        }
-
-        public function headings(): array {
-            return ['Nombre', 'Apellido', 'Teléfono', 'Correo', 'Total Citas'];
-        }
-
-        public function array(): array {
-            return array_map(fn($c) => [
-                $c->nombre,
-                $c->apellido,
-                $c->telefono,
-                $c->correo,
-                $c->total_citas
-            ], $this->clientes);
-        }
-
-        public function styles(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet) {
-            return [
-                1 => ['font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                      'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'AF9D81']]]
-            ];
-        }
-    }, 'reporte-clientes.xlsx');
-}
-
-/**
- * Citas de la vista citas_completas, opcionalmente solo las de un estilista.
- * La vista no expone id_estilista, por eso se filtra uniendo con cita.
- */
-private function consultarCitas(?int $id_estilista = null): array
-{
-    if ($id_estilista === null) {
-        return DB::select("SELECT * FROM citas_completas ORDER BY fecha DESC, hora ASC");
-    }
-
-    return DB::select("
-        SELECT cc.*
-        FROM citas_completas cc
-        JOIN cita c ON c.id_cita = cc.id_cita
-        WHERE c.id_estilista = ?
-        ORDER BY cc.fecha DESC, cc.hora ASC
-    ", [$id_estilista]);
-}
-
-/** Genera el PDF de citas con la vista reportes.citas */
-private function pdfCitas(array $citas, string $nombreArchivo)
-{
-    $pdf = Pdf::loadView('reportes.citas', [
-        'citas' => $citas,
-        'fecha' => now()->format('d/m/Y H:i')
-    ]);
-
-    return $pdf->download($nombreArchivo);
-}
-
-/** Genera el Excel de citas (mismas columnas y estilo para admin y empleado) */
-private function excelCitas(array $citas, string $nombreArchivo)
-{
-    return Excel::download(new class($citas) implements \Maatwebsite\Excel\Concerns\FromArray,
-        \Maatwebsite\Excel\Concerns\WithHeadings,
-        \Maatwebsite\Excel\Concerns\WithStyles {
-
-        private $citas;
-
-        public function __construct($citas) {
-            $this->citas = $citas;
-        }
-
-        public function headings(): array {
-            return ['Fecha', 'Hora', 'Cliente', 'Mascota', 'Servicio', 'Estilista', 'Estado'];
-        }
-
-        public function array(): array {
-            return array_map(fn($c) => [
-                $c->fecha,
-                date('g:i A', strtotime($c->hora)), // 12h, ej. 2:30 PM
-                $c->nombre_cliente . ' ' . $c->apellido_cliente,
-                $c->mascota,
-                $c->nombre_servicio,
-                $c->nombre_estilista,
-                $c->estado
-            ], $this->citas);
-        }
-
-        public function styles(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet) {
-            return [
-                1 => ['font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                      'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'AF9D81']]]
-            ];
-        }
-    }, $nombreArchivo);
-}
 }

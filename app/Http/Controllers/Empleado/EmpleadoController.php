@@ -16,6 +16,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Agenda;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Services\Disponibilidad;
 
 class EmpleadoController extends Controller
 {
@@ -37,7 +38,7 @@ class EmpleadoController extends Controller
         $citas = DB::select("
             SELECT c.id_cita, c.fecha, c.hora, c.estado,
                    cl.nombre AS nombre_cliente, cl.apellido AS apellido_cliente,
-                   s.nombre_servicio
+                   " . Disponibilidad::sqlNombreServicio('c', 's') . " AS nombre_servicio
             FROM cita c
             JOIN cliente cl ON c.id_cliente = cl.id_cliente
             JOIN servicio s ON c.id_servicio = s.id_servicio
@@ -46,28 +47,5 @@ class EmpleadoController extends Controller
         ", [$id_estilista]);
 
         return response()->json(['ok' => true, 'citas' => $citas]);
-    }
-
-    /**
-     * Agenda de un día del estilista autenticado, para la grilla de agenda.
-     * El estilista sale SIEMPRE del token (auth_tokenable_id), nunca del
-     * request, así que un empleado no puede ver la agenda de otro.
-     * Devuelve la misma forma que /api/admin/horarios, pero con una sola
-     * columna (el propio estilista) y solo sus citas.
-     */
-    public function agenda(Request $request, Agenda $agenda)
-    {
-        $id_estilista = intval($request->attributes->get('auth_tokenable_id'));
-        $fecha        = (string) $request->input('fecha', date('Y-m-d'));
-
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
-            return response()->json(['ok' => false, 'error' => 'Fecha inválida.'], 422);
-        }
-
-        return response()->json([
-            'ok'         => true,
-            'citas'      => $agenda->citasDelDia($fecha, $id_estilista),
-            'estilistas' => $agenda->estilistas($id_estilista),
-        ]);
     }
 }

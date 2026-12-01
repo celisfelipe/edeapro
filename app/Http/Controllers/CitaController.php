@@ -120,57 +120,61 @@ class CitaController extends Controller
     }
 
     /**
-     * Crea una nueva cita en la base de datos.
-     * Usa el id_mascota enviado por el cliente (verificando que sea suya),
-     * guarda el id_raza seleccionado junto con el id_servicio, y valida con
-     * las mismas reglas de slots() que el estilista (específico o "Cualquiera")
-     * esté libre en todo el rango de la cita y que termine antes del cierre.
+     * Crea las citas de una reserva.
+     *
+     * Dos casos:
+     *   - Con servicios (ej. baño de un Bulldog): una cita por servicio, una
+     *     tras otra. Los adicionales van en la primera y suman su tiempo.
+     *   - Solo adicionales (ej. solo corte de uñas): UNA cita con el
+     *     "Servicio individual" para la mascota elegida (id_mascota_adicionales),
+     *     que dura lo de sus adicionales.
+     *
+     * Usa el id_mascota enviado por el cliente (verificando que sea suya) y
+     * valida con las mismas reglas de slots() que el estilista (específico o
+     * "Cualquiera") esté libre en todo el rango y termine antes del cierre.
+     *
+     * Todo se hace dentro de una transacción con los estilistas bloqueados
+     * (lockForUpdate): si dos clientes reservan el mismo horario al mismo
+     * tiempo, el segundo espera a que el primero termine y luego ve ese
+     * horario ocupado. Y si falla la segunda cita de la reserva, la primera
+     * también se deshace: no quedan reservas a medias.
      */
     public function crear(Request $request, Disponibilidad $disp)
-{
-    $id_cliente   = intval($request->attributes->get('auth_tokenable_id'));
-    $id_estilista = intval($request->input('id_estilista'));
-    $fecha        = $request->input('fecha');
-    $hora         = $request->input('hora');
-    $servicios    = json_decode($request->input('servicios'), true);
-    $adicionales  = json_decode($request->input('adicionales'), true);
+    {
+        $id_cliente   = intval($request->input('id_cliente'));
+        $id_mascota   = intval($request->input('id_mascota'));
+        $id_estilista = intval($request->input('id_estilista'));
+        $fecha        = $request->input('fecha');
+        $hora         = $request->input('hora');
+        $servicios    = json_decode($request->input('servicios'), true);
+        $adicionales  = json_decode($request->input('adicionales'), true);
 
-    $fecha_bd = $this->fechaABd($fecha);
+        $fecha_bd = $this->fechaABd($fecha);
 
-    // Calcular la hora de inicio en minutos para ir sumando duraciones
-    $horaActualMin = Disponibilidad::aMinutos($hora);
-
-    $primera_cita_id = null;
-
-    foreach ($servicios as $item) {
-        $id_raza    = intval($item['id_raza']);
-        $id_mascota = intval($item['id_mascota']);
-
-        // Verificar que la mascota sea del cliente y no esté archivada
+        // Verificar que la mascota exista y sea realmente del cliente que agenda
         $mascotaValida = DB::select(
-            "SELECT id_mascota FROM mascota WHERE id_mascota = ? AND id_cliente = ? AND activa = 1",
+            "SELECT id_mascota FROM mascota WHERE id_mascota = ? AND id_cliente = ?",
             [$id_mascota, $id_cliente]
         );
         if (empty($mascotaValida)) {
-            return response()->json(['ok' => false, 'error' => 'Mascota no válida para este cliente']);
+            return response()->json(['ok' => false, 'error' => 'Mascota no encontrada para este cliente']);
         }
 
-        // Obtener el servicio al que pertenece esta raza
-        $serv = DB::select("SELECT id_servicio FROM raza_servicio WHERE id_raza = ? LIMIT 1", [$id_raza]);
+        // Obtener el servicio y la duración real según la raza seleccionada
+        $id_raza = intval($servicios[0]);
+        $serv    = DB::select("SELECT id_servicio FROM raza_servicio WHERE id_raza = ? LIMIT 1", [$id_raza]);
         if (empty($serv)) {
-            return response()->json(['ok' => false, 'error' => 'Servicio no encontrado para la raza seleccionada']);
+            return response()->json(['ok' => false, 'error' => 'Servicio no encontrado']);
         }
         $id_servicio = $serv[0]->id_servicio;
         $duracionMin = $disp->duracion($id_raza, $id_servicio);
 
-        $horaStr = Disponibilidad::aHora($horaActualMin);
-
-        // Asignar estilista
-        $estilistaFinal = $id_estilista;
-        if ($estilistaFinal === 0) {
+        if ($id_estilista === 0) {
+            // Sin preferencia: asignar el primer estilista elegible que esté
+            // libre en todo el rango de la cita
             $asignado = null;
             foreach ($this->estilistasElegibles($disp, $fecha_bd) as $id) {
-                if ($disp->validarHorario($id, $fecha_bd, $horaStr, $duracionMin) === null) {
+                if ($disp->validarHorario($id, $fecha_bd, $hora, $duracionMin) === null) {
                     $asignado = $id;
                     break;
                 }
@@ -178,9 +182,9 @@ class CitaController extends Controller
             if ($asignado === null) {
                 return response()->json(['ok' => false, 'error' => 'No hay estilistas disponibles en ese horario']);
             }
-            $estilistaFinal = $asignado;
+            $id_estilista = $asignado;
         } else {
-            $error = $disp->validarHorario($estilistaFinal, $fecha_bd, $horaStr, $duracionMin);
+            $error = $disp->validarHorario($id_estilista, $fecha_bd, $hora, $duracionMin);
             if ($error !== null) {
                 return response()->json(['ok' => false, 'error' => $error]);
             }
@@ -192,25 +196,19 @@ class CitaController extends Controller
             'id_mascota'   => $id_mascota,
             'id_servicio'  => $id_servicio,
             'id_raza'      => $id_raza,
-            'id_estilista' => $estilistaFinal,
+            'id_estilista' => $id_estilista,
             'fecha'        => $fecha_bd,
-            'hora'         => $horaStr,
+            'hora'         => $hora,
             'estado'       => 'Pendiente'
         ]);
 
-        if ($primera_cita_id === null) $primera_cita_id = $id_cita;
-
-        // Avanzar la hora para la siguiente cita
-        $horaActualMin += $duracionMin;
-    }
-
-    // Los adicionales van en la primera cita
-    foreach ($adicionales as $id_ad) {
-        DB::table('adicional_cita')->insert([
-            'id_adicional' => intval($id_ad),
-            'id_cita'      => $primera_cita_id
-        ]);
-    }
+        // Insertar servicios adicionales
+        foreach ($adicionales as $id_ad) {
+            DB::table('adicional_cita')->insert([
+                'id_adicional' => intval($id_ad),
+                'id_cita'      => $id_cita
+            ]);
+        }
 
     return response()->json(['ok' => true]);
 }

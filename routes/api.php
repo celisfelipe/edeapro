@@ -20,8 +20,12 @@ Route::middleware('throttle:5,1')->group(function () {
 });
 
 // ── Recuperación de contraseña ────────────────────────────────
-Route::post('/recuperar-contrasena',   [App\Http\Controllers\RecuperacionController::class, 'enviarToken']);
-Route::post('/restablecer-contrasena', [App\Http\Controllers\RecuperacionController::class, 'restablecerContrasena']);
+// Máximo 3 solicitudes de recuperación y 5 cambios por minuto por IP
+// (evita que alguien use el formulario para mandar correos sin parar)
+Route::post('/recuperar-contrasena',   [App\Http\Controllers\RecuperacionController::class, 'enviarToken'])
+    ->middleware('throttle:3,1');
+Route::post('/restablecer-contrasena', [App\Http\Controllers\RecuperacionController::class, 'restablecerContrasena'])
+    ->middleware('throttle:5,1');
 
 // ── Rutas públicas ────────────────────────────────────────────
 Route::get('/citas/servicios',   [App\Http\Controllers\CitaController::class, 'servicios']);
@@ -56,6 +60,11 @@ Route::middleware('verificar.token:administrador')->group(function () {
     Route::post('/admin/servicios/editar',   [App\Http\Controllers\Admin\ServicioAdminController::class, 'editar']);
     Route::post('/admin/servicios/agregar',  [App\Http\Controllers\Admin\ServicioAdminController::class, 'agregar']);
     Route::post('/admin/servicios/eliminar', [App\Http\Controllers\Admin\ServicioAdminController::class, 'eliminar']);
+    
+    Route::get('/admin/adicionales',           [App\Http\Controllers\Admin\AdicionalAdminController::class, 'index']);
+    Route::post('/admin/adicionales/agregar',  [App\Http\Controllers\Admin\AdicionalAdminController::class, 'agregar']);
+    Route::post('/admin/adicionales/editar',   [App\Http\Controllers\Admin\AdicionalAdminController::class, 'editar']);
+    Route::post('/admin/adicionales/eliminar', [App\Http\Controllers\Admin\AdicionalAdminController::class, 'eliminar']);
 
     Route::get('/admin/notificaciones',       [App\Http\Controllers\Admin\NotificacionAdminController::class, 'index']);
     Route::post('/admin/notificaciones/leer', [App\Http\Controllers\Admin\NotificacionAdminController::class, 'leer']);
